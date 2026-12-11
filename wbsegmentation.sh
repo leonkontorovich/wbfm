@@ -8,6 +8,9 @@
 #   wbsegmentation "/Volumes/scratch/neurobiology/zimmer/LeonK/<batch>" --output-parent "<projects folder>" --immobilized
 #   wbsegmentation sanitize "<raw batch>" --dry-run
 #   wbsegmentation status|verify "<project folder>"
+#   wbsegmentation organize "<folder with loose _Ch0/_Ch1 folders>" [--dry-run]
+#   wbsegmentation summary "<projects folder>"
+# Double-clickable version: macos/build_app.sh builds "WBFM Segmentation.app".
 # Optional per-machine settings (gitignored): launcher_settings.local.sh next to this file, e.g.
 #   export WBFM_RAW_ROOT=/Volumes/scratch/neurobiology/zimmer/LeonK/raw_incoming
 set -euo pipefail
@@ -25,7 +28,7 @@ if [ ! -x "$uv_bin" ]; then
     exit 1
 fi
 
-cmd=("$uv_bin" run --quiet --no-project --python 3.12 --with pyyaml --with pandas --with openpyxl
+cmd=("$uv_bin" run --quiet --no-project --python 3.12 --with pyyaml --with pandas --with openpyxl --with ndtiff
      python "$here/wbsegmentation.py" "$@")
 # Keep the Mac awake while projects are created and jobs submitted (a batch takes a few minutes)
 if command -v caffeinate > /dev/null; then

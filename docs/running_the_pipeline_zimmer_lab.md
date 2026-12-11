@@ -119,6 +119,20 @@ downsample behavior video; the volume rate (2.083 vol/s) comes from `raw_number_
 wbsegmentation.bat "Z:\...\Lit_raw\24092026" --output-parent "Z:\...\Lit_immob" --immobilized
 ```
 
+**macOS app (no terminal).** Build once with `bash macos/build_app.sh` (again after a `git pull` that changes
+`macos/`). It creates `~/Applications/WBFM Segmentation.app` and a Desktop shortcut. Double-click it, or drop a folder on it:
+
+- *Submit Recordings*: pick the folder the microscope wrote to (loose `..._Ch0`/`..._Ch1` folders). The app shows
+  the plan (`wbsegmentation organize`): each pair goes to `<DDMMYYYY>/<worm>/` with a `config.yaml`. The worm name and
+  strain come from the recording name (`..._TTX7_INO_3` -> `TTX7_INO_worm3`, strain `TTX7_INO`), and the exposure and
+  length come from the frame timestamps (volume period / 24 frames). Anything inconsistent is listed under CHECK. To fix
+  a name, rename the `_Ch0` and `_Ch1` folders in Finder (never the `.tif` files) and start again. The app then asks
+  for the projects folder (default `<folder>_immob` next to it) and immobilized vs. freely moving. It submits with a
+  progress window, writes a log into the projects folder, and adds that folder to `.custom_roots.json`.
+- *Check Progress*: pick a projects folder for one line per worm (`wbsegmentation summary`): stage and cluster jobs.
+
+Same from the terminal:
+
 On a Mac (once: `ln -s "$PWD/wbsegmentation.sh" ~/.local/bin/wbsegmentation` in the repo; needs `uv`):
 
 ```bash
