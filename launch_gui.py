@@ -53,6 +53,9 @@ def apply_app_icon(app) -> None:
     except Exception as e:
         logging.debug(f"Could not set the application icon: {e}")
 
+# Segoe UI only exists on Windows; elsewhere Qt warns and spends time on font aliases, so use the native UI font
+UI_FONT = {"win32": "Segoe UI", "darwin": "Helvetica Neue"}.get(sys.platform, "Sans Serif")
+
 DEFAULT_SEARCH_ROOTS = [
     r"Z:\LeonK\Lit_immob",
     r"Z:\LeonK\25_degrees_npr-1_vs_rde4",
@@ -278,6 +281,8 @@ QPushButton#quickGlanceButton:disabled {
     border-color: #282c34;
 }
 """
+if sys.platform != "win32":
+    DARK_THEME_QSS = DARK_THEME_QSS.replace("'Segoe UI', ", "")
 
 # ==============================================================================
 # Canonical Path & File Fingerprinting
@@ -1359,7 +1364,7 @@ class QuickGlanceAnnotationDialog(QDialog):
         header_layout.setSpacing(4)
 
         title_lbl = QLabel(f"Recording: {rec_name}")
-        title_lbl.setFont(QFont("Segoe UI", 11, QFont.Bold))
+        title_lbl.setFont(QFont(UI_FONT, 11, QFont.Bold))
         title_lbl.setStyleSheet("color: #ffffff;")
         header_layout.addWidget(title_lbl)
 
@@ -1511,7 +1516,7 @@ class QuickGlanceAnnotationDialog(QDialog):
             item_id1.setTextAlignment(Qt.AlignCenter)
             if id1:
                 item_id1.setForeground(QColor("#e5c07b" if has_qm else "#98c379"))
-                item_id1.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                item_id1.setFont(QFont(UI_FONT, 10, QFont.Bold))
             else:
                 item_id1.setForeground(QColor("#5c6370"))
 
@@ -1706,7 +1711,7 @@ class WBFMRecordingDashboard(QDialog):
         header_layout.setContentsMargins(0, 0, 0, 0)
 
         title_label = QLabel("WBFM Recordings")
-        title_font = QFont("Segoe UI", 11, QFont.Bold)
+        title_font = QFont(UI_FONT, 11, QFont.Bold)
         title_label.setFont(title_font)
         title_label.setStyleSheet("color: #dcdfe4;")
         header_layout.addWidget(title_label)
@@ -1952,7 +1957,7 @@ class WBFMRecordingDashboard(QDialog):
         # Title / Header
         header_box = QHBoxLayout()
         insp_title = QLabel("Inspector")
-        insp_title.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        insp_title.setFont(QFont(UI_FONT, 10, QFont.Bold))
         insp_title.setStyleSheet("color: #61afef;")
         header_box.addWidget(insp_title)
         header_box.addStretch()
@@ -1968,7 +1973,7 @@ class WBFMRecordingDashboard(QDialog):
 
         # Name & Path
         self.lbl_insp_name = QLabel("No selection")
-        self.lbl_insp_name.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        self.lbl_insp_name.setFont(QFont(UI_FONT, 10, QFont.Bold))
         self.lbl_insp_name.setStyleSheet("color: #ffffff;")
         self.lbl_insp_name.setWordWrap(True)
         layout.addWidget(self.lbl_insp_name)
@@ -2427,7 +2432,7 @@ class WBFMRecordingDashboard(QDialog):
         name_item = SortableTableWidgetItem(rec.get("name", ""), sort_key=rec.get("name", "").lower())
         canon_path = canonical_path(rec.get("path", ""))
         name_item.setData(Qt.UserRole, canon_path)
-        name_item.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        name_item.setFont(QFont(UI_FONT, 10, QFont.Bold))
         if rec.get("is_recent"):
             name_color = "#e5c07b"
         elif recording_source(rec) == REFERENCE_SOURCE:
@@ -2466,7 +2471,7 @@ class WBFMRecordingDashboard(QDialog):
             tip = f"{label}: Available" if val else f"{label}: Missing / Not generated"
             b_item = SortableTableWidgetItem(sym, sort_key=1 if val else 0)
             b_item.setTextAlignment(Qt.AlignCenter)
-            b_item.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            b_item.setFont(QFont(UI_FONT, 10, QFont.Bold))
             b_item.setForeground(QColor(color))
             b_item.setToolTip(tip)
             self.table.setItem(row, col, b_item)
@@ -2477,7 +2482,7 @@ class WBFMRecordingDashboard(QDialog):
         tc_item = SortableTableWidgetItem(tc_text, sort_key=tc if tc is not None else -1)
         tc_item.setTextAlignment(Qt.AlignCenter)
         if tc is not None:
-            tc_item.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            tc_item.setFont(QFont(UI_FONT, 10, QFont.Bold))
             tc_item.setForeground(QColor("#61afef"))
         else:
             tc_item.setForeground(QColor("#5c6370"))
@@ -2523,7 +2528,7 @@ class WBFMRecordingDashboard(QDialog):
         ann_item.setTextAlignment(Qt.AlignCenter)
         ann_item.setForeground(QColor(ann_color))
         if ac > 0:
-            ann_item.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            ann_item.setFont(QFont(UI_FONT, 10, QFont.Bold))
         if qm > 0:
             ann_item.setBackground(QBrush(QColor("#352914")))
         elif is_done:
@@ -3222,6 +3227,23 @@ def main():
     else:
         print(f"Error: Project path does not exist: {project_path}")
         sys.exit(1)
+
+    # The same project open on another computer: both save annotations to the same files, last save wins
+    from wbfm.gui.utils.open_sessions import other_open_sessions, register_open_session, describe_sessions
+    others = other_open_sessions(project_path)
+    if others:
+        app = QApplication.instance() or QApplication(sys.argv)
+        rec_name = os.path.basename(os.path.dirname(project_path))
+        box = QMessageBox(QMessageBox.Warning, "Recording already open",
+                          f"{rec_name} is already open in the Trace Explorer on:\n\n{describe_sessions(others)}\n\n"
+                          f"If you change annotations in both places, whichever is saved last overwrites the other.")
+        open_btn = box.addButton("Open Anyway", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec_()
+        if box.clickedButton() is not open_btn:
+            sys.exit(0)
+    register_open_session(project_path)
 
     print(f"Loading project: {project_path}")
     print(f"Mode: {'Full 3D Tracklets' if load_tracklets else 'Fast Mode (Traces & IDs Only)'}")

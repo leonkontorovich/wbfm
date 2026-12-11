@@ -192,7 +192,8 @@ drop a project folder on it to open that recording's Trace Explorer directly. Se
 
 ```bash
 bash macos/setup_gui_env.sh   # uv env ~/.venvs/wbfm_gui from gui_only.yaml (+ editable wbfm, ../imutils, ../centerline_behavior_annotation)
-bash macos/build_app.sh       # ~/Applications/WBFM Dashboard.app + Desktop shortcut
+bash macos/build_app.sh       # ~/Applications/WBFM Dashboard.app + Desktop shortcut (+ WBFM Notifier.app)
+bash macos/install_notifier.sh  # optional: notifications when projects finish
 ```
 
 Rerun `build_app.sh` after a pull that changes `macos/`, and `setup_gui_env.sh` after one that changes `gui_only.yaml`.
@@ -200,3 +201,16 @@ The scratch share must be mounted at `/Volumes/scratch`. Cluster and `Z:` paths 
 (`resolve_mounted_path_in_current_os`). The dashboard's extra folders come from `.custom_roots.json`, as on Windows.
 Logs: `~/Library/Logs/WBFM/` (kept 14 days). If the GUI exits with an error, an alert offers the log.
 Opening a 2500-volume immobilized project over SMB takes ~1.5-2 min.
+
+**Same recording open on two computers.** While the Trace Explorer has a project open, it keeps a marker in
+`<project>/log/open_sessions/` (refreshed every 5 min, removed on exit). Opening the project on another computer (Windows
+or Mac) then warns who has it open since when, because both save annotations to the same files and the last save wins.
+Markers not refreshed for 20 min (force quit, crash) are ignored and cleaned up.
+
+**Notifications when projects finish.** `bash macos/install_notifier.sh` installs a LaunchAgent that starts the background
+`WBFM Notifier.app` every 30 min and at login. It runs `wbsegmentation notify` and sends a Mac notification when projects
+in `.custom_roots.json` or `LeonK/Analysis*` finish, fail or stop without finishing (no cluster jobs), and when all
+projects of a folder are done. The first run only records the current state. Without the share or the cluster, it
+judges nothing. On its first run, allow "WBFM Notifier" to access the Documents folder (the repo lives there) and network
+volumes. State: `~/.wbfm/notify_state.json`; log: `~/Library/Logs/WBFM/notify.log`. Remove with
+`bash macos/install_notifier.sh --uninstall`.

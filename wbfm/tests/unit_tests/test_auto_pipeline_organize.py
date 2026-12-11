@@ -119,3 +119,64 @@ def test_add_dashboard_root_only_once(tmp_path, monkeypatch):
     assert ap.add_dashboard_root(tmp_path / "TTX7_immob") is True
     assert ap.add_dashboard_root(tmp_path / "TTX7_immob") is False
     assert ap.dashboard_search_roots() == [tmp_path / "TTX7_immob"]
+
+
+# --- notify ---------------------------------------------------------------------------------------------------------
+
+def notify_setup(tmp_path, monkeypatch, squeue_lines):
+    import types
+    monkeypatch.setattr(ap, "run_ssh_cmd", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="\n".join(squeue_lines), stderr=""))
+    monkeypatch.setattr(ap, "win_to_linux_path", lambda p: "/lisc/x/" + Path(p).name)
+    folder = tmp_path / "TTX7_immob"
+    projects = []
+    for name, job in (("w1", "101"), ("w2", "102")):
+        p = make_project(folder / name)
+        (p / "snakemake").mkdir()
+        (p / "snakemake" / ap.MASTER_JOBID_FILE).write_text(job + "\n")
+        projects.append(p)
+    return projects
+
+
+def job(jid):
+    return f"{jid}|wbfm_x|RUNNING|1:00|node|/lisc/somewhere"
+
+
+def test_notify_first_run_records_only_then_reports_changes(tmp_path, monkeypatch):
+    sent, state = [], tmp_path / "state.json"
+    send = lambda title, msg: sent.append((title, msg))  # noqa: E731
+    w1, w2 = notify_setup(tmp_path, monkeypatch, [job("101"), job("102")])
+    assert ap.notify_project_changes(state, send, [w1, w2]) == [] and state.exists()
+
+    (w1 / "PIPELINE_COMPLETE.flag").write_text("x")  # w1 done, w2 still running
+    monkeypatch.setattr(ap, "run_ssh_cmd", lambda *a, **k: __import__("types").SimpleNamespace(returncode=0, stdout=job("102"), stderr=""))
+    ap.notify_project_changes(state, send, [w1, w2])
+    assert sent == [("WBFM - TTX7_immob", "1 finished: w1")]
+
+    (w2 / "PIPELINE_COMPLETE.flag").write_text("x")
+    monkeypatch.setattr(ap, "run_ssh_cmd", lambda *a, **k: __import__("types").SimpleNamespace(returncode=0, stdout="", stderr=""))
+    ap.notify_project_changes(state, send, [w1, w2])
+    assert sent[1:] == [("WBFM - TTX7_immob", "1 finished: w2"), ("WBFM - TTX7_immob", "All 2 projects are finished")]
+
+    ap.notify_project_changes(state, send, [w1, w2])  # nothing new: silent
+    assert len(sent) == 3
+
+
+def test_notify_reports_failed_and_stopped(tmp_path, monkeypatch):
+    sent, state = [], tmp_path / "state.json"
+    send = lambda title, msg: sent.append(msg)  # noqa: E731
+    w1, w2 = notify_setup(tmp_path, monkeypatch, [job("101"), job("102")])
+    ap.notify_project_changes(state, send, [w1, w2])
+    (w1 / "PIPELINE_FAILED.flag").write_text("main=1 barlow=0")
+    monkeypatch.setattr(ap, "run_ssh_cmd", lambda *a, **k: __import__("types").SimpleNamespace(returncode=0, stdout="", stderr=""))
+    ap.notify_project_changes(state, send, [w1, w2])
+    assert sorted(sent) == ["1 FAILED: w1", "1 stopped without finishing (no cluster jobs): w2"]
+
+
+def test_notify_judges_nothing_when_the_cluster_is_unreachable(tmp_path, monkeypatch):
+    sent, state = [], tmp_path / "state.json"
+    w1, w2 = notify_setup(tmp_path, monkeypatch, [job("101"), job("102")])
+    ap.notify_project_changes(state, lambda t, m: sent.append(m), [w1, w2])
+    before = state.read_text()
+    monkeypatch.setattr(ap, "run_ssh_cmd", lambda *a, **k: __import__("types").SimpleNamespace(returncode=255, stdout="", stderr="no route"))
+    assert ap.notify_project_changes(state, lambda t, m: sent.append(m), [w1, w2]) == []
+    assert sent == [] and state.read_text() == before  # not mistaken for "stopped"

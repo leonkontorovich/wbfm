@@ -19,6 +19,6 @@ if __name__ == "__main__":
     # If called with no arguments or directly with a folder path, default to 'go'
     if len(sys.argv) == 1:
         sys.argv.append("go")
-    elif sys.argv[1] not in ["go", "sanitize", "status", "verify", "check-ids", "organize", "summary", "-h", "--help"]:
+    elif sys.argv[1] not in ["go", "sanitize", "status", "verify", "check-ids", "organize", "summary", "notify", "-h", "--help"]:
         sys.argv.insert(1, "go")
     main()

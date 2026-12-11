@@ -1054,6 +1054,103 @@ def summarize_projects(folder: Path) -> None:
     print(f"\n{done} of {len(projects)} finished.")
 
 
+# --- Notifications when projects finish, fail or stop (`notify`; run every 30 min by macos/install_notifier.sh) ----
+
+NOTIFY_STATE_FILE = Path.home() / ".wbfm" / "notify_state.json"
+_NOTIFY_EVENTS = {"Done": "finished", "FAILED": "FAILED", "stopped": "stopped without finishing (no cluster jobs)"}
+
+
+def _project_status(project_dir: Path, n_jobs: int) -> str:
+    stage = project_stage(project_dir, n_jobs)
+    if stage == "Done" or stage.startswith("FAILED"):
+        return stage.split()[0]
+    return "running" if n_jobs else "stopped"
+
+
+def watched_projects() -> List[Path]:
+    """Projects in the dashboard roots (.custom_roots.json) and LeonK/Analysis*"""
+    roots = list(dashboard_search_roots())
+    try:
+        roots += sorted(p for p in (scratch_win_root() / "LeonK").glob("Analysis*") if p.is_dir())
+    except OSError:
+        pass
+    projects = []
+    for r in roots:
+        try:
+            projects += sorted(p for p in r.iterdir() if p.is_dir() and (p / "project_config.yaml").exists())
+        except OSError:
+            continue
+    return list(dict.fromkeys(projects))
+
+
+def mac_notification(title: str, message: str) -> None:
+    script = 'on run argv\n display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"\nend run'
+    subprocess.run(["osascript", "-e", script, title, message], capture_output=True, timeout=30)
+
+
+def notify_project_changes(state_file: Path = NOTIFY_STATE_FILE, send=mac_notification,
+                           projects: Optional[List[Path]] = None) -> List[str]:
+    """
+    Compare every watched project's status (running / Done / FAILED / stopped) with the last run and send one
+    notification per projects folder for those that newly finished, failed or stopped, plus one when all projects of a
+    folder are done. The first run (no state file) only records. Without the share or the cluster nothing is judged.
+    Returns the messages sent.
+    """
+    if projects is None:
+        if not scratch_win_root().is_dir():
+            logger.info("Scratch share not mounted; skipping")
+            return []
+        projects = watched_projects()
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        first_run = False
+    except (OSError, ValueError):
+        state, first_run = {}, True
+
+    to_check = [p for p in projects if state.get(str(p)) not in ("Done", "FAILED")]
+    squeue: List[str] = []
+    if to_check:
+        res = run_ssh_cmd(f"squeue -u $USER -h -o '{SQUEUE_FORMAT}'", check=False, timeout=60)
+        if res.returncode != 0:  # cluster unreachable: cannot tell running from stopped
+            logger.info(f"Cluster not reachable; skipping ({res.stderr.strip()[:100]})")
+            return []
+        squeue = res.stdout.splitlines()
+
+    events: Dict[Path, Dict[str, List[str]]] = {}
+    for p in to_check:
+        ids_file = p / "snakemake" / MASTER_JOBID_FILE
+        master_ids = set(ids_file.read_text(errors="ignore").split()) if ids_file.exists() else set()
+        try:
+            project_linux = win_to_linux_path(p).rstrip("/")
+        except ValueError:
+            project_linux = None
+        new = _project_status(p, len(select_project_jobs(squeue, project_linux, master_ids)))
+        old = state.get(str(p))
+        if not first_run and old is not None and new != old and new in _NOTIFY_EVENTS:
+            events.setdefault(p.parent, {}).setdefault(new, []).append(p.name)
+        state[str(p)] = new
+
+    sent = []
+    for folder, by_status in events.items():
+        for status, names in by_status.items():
+            msg = f"{len(names)} {_NOTIFY_EVENTS[status]}: {', '.join(names)}"
+            send(f"WBFM - {folder.name}", msg)
+            sent.append(f"{folder.name}: {msg}")
+        siblings = [str(q) for q in projects if q.parent == folder]
+        if "Done" in by_status and all(state.get(q) == "Done" for q in siblings):
+            msg = f"All {len(siblings)} projects are finished"
+            send(f"WBFM - {folder.name}", msg)
+            sent.append(f"{folder.name}: {msg}")
+
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state_file.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    for s in sent:
+        logger.info(f"Notified: {s}")
+    if first_run:
+        logger.info(f"First run: recorded the status of {len(state)} projects (no notifications)")
+    return sent
+
+
 def main():
     parser = argparse.ArgumentParser(description="WBFM Automated Dual-Pipeline Runner ('Go' Engine)")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1101,6 +1198,12 @@ def main():
     # summary
     p_sum = subparsers.add_parser("summary", help="One line per project: pipeline stage and cluster jobs")
     p_sum.add_argument("folder", help="Projects folder (or one project)")
+
+    # notify
+    p_not = subparsers.add_parser("notify", help="Mac notification for projects that finished, failed or stopped "
+                                                 "since the last run (run every 30 min by macos/install_notifier.sh)")
+    p_not.add_argument("--print", dest="print_only", action="store_true",
+                       help="Print 'NOTIFY<tab>title<tab>message' lines instead of notifying (the Notifier app shows them)")
 
     args = parser.parse_args()
 
@@ -1225,6 +1328,12 @@ def main():
 
     elif args.command == "summary":
         summarize_projects(require_visible_folder(to_local_path(args.folder), "Projects folder"))
+
+    elif args.command == "notify":
+        if args.print_only:
+            notify_project_changes(send=lambda title, msg: print(f"NOTIFY\t{title}\t{msg}", flush=True))
+        else:
+            notify_project_changes()
 
 if __name__ == "__main__":
     main()
