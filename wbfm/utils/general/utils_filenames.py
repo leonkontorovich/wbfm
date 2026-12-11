@@ -2,6 +2,7 @@ import logging
 import os
 import pickle
 import re
+import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, Union
 
@@ -53,6 +54,15 @@ def resolve_mounted_path_in_current_os(raw_path: str, allow_only_parent_to_exist
     # Check for the path already working
     if os.path.exists(raw_path):
         return raw_path
+
+    # macOS (os.name is 'posix', so it would otherwise be treated as the cluster): the scratch share is mounted at
+    # /Volumes/scratch, so cluster paths (/lisc/data/scratch/...) and Windows paths (Z:\...) are mapped there
+    if sys.platform == "darwin":
+        mac_path = _scratch_path_on_mac(raw_path)
+        if mac_path and (os.path.exists(mac_path) or (allow_only_parent_to_exist and Path(mac_path).parent.exists())):
+            if verbose >= 1:
+                print(f"Successfully resolved {raw_path} to {mac_path}")
+            return mac_path
 
     # Check for unreachable local drives
     local_drives = ['C:', 'D:']
@@ -137,6 +147,24 @@ def resolve_mounted_path_in_current_os(raw_path: str, allow_only_parent_to_exist
     assert path is not None, f"Resolving path in OS failed; this shouldn't happen (raw_path: {raw_path})"
 
     return path
+
+
+MAC_SCRATCH_MOUNT = "/Volumes/scratch"
+
+
+def _scratch_path_on_mac(raw_path: str) -> Union[str, None]:
+    """/lisc/data/scratch/x, /lisc/scratch/x, //samba.lisc.univie.ac.at/scratch/x -> /Volumes/scratch/x;
+    Z:\\neurobiology\\zimmer\\x and Z:\\x (Z: mapped at either level) -> /Volumes/scratch/neurobiology/zimmer/x"""
+    p = raw_path.replace("\\", "/")
+    for prefix in ("/lisc/data/scratch", "/lisc/scratch", "//samba.lisc.univie.ac.at/scratch"):
+        if p == prefix or p.startswith(prefix + "/"):
+            return MAC_SCRATCH_MOUNT + p[len(prefix):]
+    if p[:2].lower() in ("z:", "s:"):
+        rest = p[2:].lstrip("/")
+        if rest.lower() == "neurobiology/zimmer" or rest.lower().startswith("neurobiology/zimmer/"):
+            return f"{MAC_SCRATCH_MOUNT}/{rest}"
+        return f"{MAC_SCRATCH_MOUNT}/neurobiology/zimmer/{rest}".rstrip("/")
+    return None
 
 
 def is_absolute_in_any_os(raw_path: str) -> bool:

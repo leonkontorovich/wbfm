@@ -10,7 +10,6 @@
 #   wbsegmentation status|verify "<project folder>"
 #   wbsegmentation organize "<folder with loose _Ch0/_Ch1 folders>" [--dry-run]
 #   wbsegmentation summary "<projects folder>"
-# Double-clickable version: macos/build_app.sh builds "WBFM Segmentation.app".
 # Optional per-machine settings (gitignored): launcher_settings.local.sh next to this file, e.g.
 #   export WBFM_RAW_ROOT=/Volumes/scratch/neurobiology/zimmer/LeonK/raw_incoming
 set -euo pipefail

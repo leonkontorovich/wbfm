@@ -119,19 +119,11 @@ downsample behavior video; the volume rate (2.083 vol/s) comes from `raw_number_
 wbsegmentation.bat "Z:\...\Lit_raw\24092026" --output-parent "Z:\...\Lit_immob" --immobilized
 ```
 
-**macOS app (no terminal).** Build once with `bash macos/build_app.sh` (again after a `git pull` that changes
-`macos/`). It creates `~/Applications/WBFM Segmentation.app` and a Desktop shortcut. Double-click it, or drop a folder on it:
-
-- *Submit Recordings*: pick the folder the microscope wrote to (loose `..._Ch0`/`..._Ch1` folders). The app shows
-  the plan (`wbsegmentation organize`): each pair goes to `<DDMMYYYY>/<worm>/` with a `config.yaml`. The worm name and
-  strain come from the recording name (`..._TTX7_INO_3` -> `TTX7_INO_worm3`, strain `TTX7_INO`), and the exposure and
-  length come from the frame timestamps (volume period / 24 frames). Anything inconsistent is listed under CHECK. To fix
-  a name, rename the `_Ch0` and `_Ch1` folders in Finder (never the `.tif` files) and start again. The app then asks
-  for the projects folder (default `<folder>_immob` next to it) and immobilized vs. freely moving. It submits with a
-  progress window, writes a log into the projects folder, and adds that folder to `.custom_roots.json`.
-- *Check Progress*: pick a projects folder for one line per worm (`wbsegmentation summary`): stage and cluster jobs.
-
-Same from the terminal:
+`wbsegmentation organize "<folder>" [--dry-run]` moves loose microscope `..._Ch0`/`..._Ch1` folders into
+`<DDMMYYYY>/<worm>/` with a `config.yaml`. The worm name and strain come from the recording name (`..._TTX7_INO_3` ->
+`TTX7_INO_worm3`, strain `TTX7_INO`), and the exposure and length come from the frame timestamps (volume period / 24
+frames); anything inconsistent is listed under CHECK. `wbsegmentation summary "<projects folder>"` prints one line per
+worm: stage and cluster jobs.
 
 On a Mac (once: `ln -s "$PWD/wbsegmentation.sh" ~/.local/bin/wbsegmentation` in the repo; needs `uv`):
 
@@ -191,3 +183,20 @@ This happened in all projects launched before 2026-09-24.
 `initialize_project()` now adds `--rerun-triggers mtime` to `RUNME.sh` for the `barlow_embedding` target, and logs a warning if it cannot.
 To confirm on a running project: the master log's `[3/3]` section, or `snakemake/.snakemake/log/`, must **not** show `rule alt_segmentation`.
 If you create projects some other way and run `RUNME.sh -s barlow_embedding` yourself, add the same flag.
+
+
+## Dashboard and Trace Explorer on macOS
+
+`WBFM Dashboard.app` is the Mac counterpart of `launch_wbfm_gui.bat`. Double-click it for the recording dashboard, or
+drop a project folder on it to open that recording's Trace Explorer directly. Set up once, in the repo:
+
+```bash
+bash macos/setup_gui_env.sh   # uv env ~/.venvs/wbfm_gui from gui_only.yaml (+ editable wbfm, ../imutils, ../centerline_behavior_annotation)
+bash macos/build_app.sh       # ~/Applications/WBFM Dashboard.app + Desktop shortcut
+```
+
+Rerun `build_app.sh` after a pull that changes `macos/`, and `setup_gui_env.sh` after one that changes `gui_only.yaml`.
+The scratch share must be mounted at `/Volumes/scratch`. Cluster and `Z:` paths in project configs are mapped there
+(`resolve_mounted_path_in_current_os`). The dashboard's extra folders come from `.custom_roots.json`, as on Windows.
+Logs: `~/Library/Logs/WBFM/` (kept 14 days). If the GUI exits with an error, an alert offers the log.
+Opening a 2500-volume immobilized project over SMB takes ~1.5-2 min.
