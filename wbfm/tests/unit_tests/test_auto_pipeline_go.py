@@ -29,15 +29,59 @@ def make_raw_worm(root: Path, name="ZIM2165_worm1", ch0="2026-09-17_worm1_Ch0", 
     ("//samba.lisc.univie.ac.at/scratch/neurobiology/zimmer/LeonK/w1",
      "/lisc/data/scratch/neurobiology/zimmer/LeonK/w1"),
     ("/lisc/data/scratch/neurobiology/zimmer/x", "/lisc/data/scratch/neurobiology/zimmer/x"),
+    ("/Volumes/scratch/neurobiology/zimmer/LeonK/TTX7/w1", "/lisc/data/scratch/neurobiology/zimmer/LeonK/TTX7/w1"),
 ])
 def test_win_to_linux_path(win, linux):
     assert ap.win_to_linux_path(Path(win) if not win.startswith("/") else win) == linux
 
 
-@pytest.mark.parametrize("bad", [r"C:\Users\me\raw\w1", r"D:\data\w1", "relative/folder"])
+@pytest.mark.parametrize("bad", [r"C:\Users\me\raw\w1", r"D:\data\w1", "relative/folder", "/Volumes/other/w1"])
 def test_win_to_linux_path_refuses_paths_the_cluster_cannot_see(bad):
     with pytest.raises(ValueError):
         ap.win_to_linux_path(bad)
+
+
+@pytest.fixture
+def on_mac(monkeypatch):
+    monkeypatch.setattr(ap.sys, "platform", "darwin")
+    ap.scratch_win_root.cache_clear()
+    yield
+    ap.scratch_win_root.cache_clear()
+
+
+def test_linux_to_local_path_on_mac(on_mac):
+    assert ap.linux_to_win_path("/lisc/data/scratch/neurobiology/zimmer/LeonK/a/b") == \
+        Path("/Volumes/scratch/neurobiology/zimmer/LeonK/a/b")
+
+
+@pytest.mark.parametrize("given", [
+    r"Z:\neurobiology\zimmer\LeonK\TTX7",
+    "/lisc/data/scratch/neurobiology/zimmer/LeonK/TTX7",
+    "/Volumes/scratch/neurobiology/zimmer/LeonK/TTX7",
+])
+def test_any_spelling_of_a_scratch_folder_is_translated_for_the_mac(on_mac, given):
+    assert ap.to_local_path(given) == Path("/Volumes/scratch/neurobiology/zimmer/LeonK/TTX7")
+
+
+def test_local_folders_are_left_alone(on_mac, tmp_path):
+    assert ap.to_local_path(str(tmp_path)) == tmp_path
+
+
+def test_new_project_is_identified_by_creation_not_change_time(tmp_path, monkeypatch):
+    """A running sibling project gets new top-level entries (its st_ctime moves on macOS); it must not look new"""
+    import os
+    import types
+    old = tmp_path / "old"
+    old.mkdir()
+    real_stat = Path.stat
+    def fake_stat(self, *a, **k):
+        s = real_stat(self, *a, **k)
+        if self == old:  # created long ago, changed just now
+            return types.SimpleNamespace(st_birthtime=1.0, st_ctime=s.st_ctime, st_mtime=s.st_mtime)
+        return s
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    assert ap._creation_time(old) == 1.0
+    assert ap._creation_time(tmp_path) == getattr(os.stat(tmp_path), "st_birthtime", os.stat(tmp_path).st_ctime)
 
 
 # --- sanitizing raw folders -------------------------------------------------------------------------------------

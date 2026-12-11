@@ -82,10 +82,12 @@ Otherwise the log files will be created in the directory where you ran the scrip
 For more details on each step, see: [detailed pipeline steps](detailed_pipeline_steps.md).
 
 
-## Automated runner from Windows (`wbsegmentation.py`)
+## Automated runner from Windows or macOS (`wbsegmentation.py`)
 
 `wbsegmentation.py` (code in `automation/auto_pipeline.py`) does project creation and Slurm submission in one step
-from a Windows machine with the `Z:` share mounted and `ssh lisc` configured. It only orchestrates; all compute runs on the cluster.
+from a Windows machine (`Z:` share) or a Mac (share mounted at `/Volumes/scratch`) with `ssh lisc` configured.
+It only orchestrates; all compute runs on the cluster. Folders may be given as `Z:\...`, `/lisc/data/scratch/...` or
+`/Volumes/scratch/...` on either system.
 
 ### Raw data layout
 
@@ -106,13 +108,27 @@ but **never the `.tif` files**, because `NDTiff.index` refers to them by filenam
 
 `config.yaml` supplies the physical units forwarded to the project. If it is missing, the runner stops: copy the
 acquisition's `config.yaml` into the worm folder, or pass `--default-config` to write a template with *assumed* values
-(22 planes, 1.5 um z-step, 20 ms exposure, 1 flyback plane discarded). Set `strain:` per condition (e.g. `ZIM2165_Lit` / `ZIM2165_Ctrl`); it feeds NWB export metadata.
+(22 planes, 1.5 um z-step, 20 ms exposure, 2 flyback planes discarded, 20 min).
+`num_flyback_planes_discarded: 2` is what the data show: 2500 volumes in 20 min at 20 ms = 24 camera frames per volume
+for 22 slices (the NDTiff stores hold 23 planes; the pipeline reads 22). It only affects `frames_per_volume`, used to
+downsample behavior video; the volume rate (2.083 vol/s) comes from `raw_number_of_planes` + 2. Set `strain:` per condition (e.g. `ZIM2165_Lit` / `ZIM2165_Ctrl`); it feeds NWB export metadata.
 
 ### Launch
 
 ```commandline
 wbsegmentation.bat "Z:\...\Lit_raw\24092026" --output-parent "Z:\...\Lit_immob" --immobilized
 ```
+
+On a Mac (once: `ln -s "$PWD/wbsegmentation.sh" ~/.local/bin/wbsegmentation` in the repo; needs `uv`):
+
+```bash
+wbsegmentation "/Volumes/scratch/neurobiology/zimmer/LeonK/TTX7/11122026" --output-parent "/Volumes/scratch/neurobiology/zimmer/LeonK/TTX7_immob" --immobilized
+```
+
+`wbsegmentation.sh` runs it through `uv` (no conda env needed) under `caffeinate`, and reads an optional gitignored
+`launcher_settings.local.sh` (e.g. `export WBFM_RAW_ROOT=...`). Mount the share first: Finder > Go > Connect to Server >
+`smb://samba.lisc.univie.ac.at/scratch`. The Mac's `.custom_roots.json` (gitignored) lists the project folders outside
+`LeonK/Analysis*` that the already-analysed check searches.
 
 `--immobilized` sets `max_number_of_objects: 220`. Status and deliverables: `wbsegmentation.bat status|verify "<project_dir>"`.
 `status` lists only that project's Slurm jobs (master job and Snakemake rule jobs); `verify` also reports whether the master

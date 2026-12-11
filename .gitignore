@@ -89,6 +89,7 @@ envs/
 .custom_roots.json
 .recent_projects.json
 launcher_settings.local.bat
+launcher_settings.local.sh
 launch_litworm4.bat
 
 # Personal, machine-specific notes and agent guides (kept local, not for upstream PRs)
